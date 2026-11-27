@@ -388,11 +388,14 @@ func main() {
 		handleRemoveTrack(st)(w, r)
 	})
 	mux.HandleFunc("/collect", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
+		switch r.Method {
+		case http.MethodPost:
+			handleCollect(st)(w, r)
+		case http.MethodGet:
+			handleCollectStatus(w, r)
+		default:
 			jsonResponse(w, 405, map[string]string{"status": "error", "message": "method not allowed"})
-			return
 		}
-		handleCollect(st)(w, r)
 	})
 	mux.HandleFunc("/history", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

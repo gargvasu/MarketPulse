@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"strings"
 )
@@ -122,19 +123,55 @@ func handleRemoveTrack(st *store) http.HandlerFunc {
 	}
 }
 
-// handleCollect handles POST /collect — manually triggers an immediate EOD
-// collection for all tracked symbols. Useful for catch-up after a missed run
-// or for testing.
+// handleCollect handles POST /collect — triggers an immediate EOD collection.
+// Returns 202 Accepted immediately and runs the collection in the background.
+// Returns 409 if a collection is already running.
 func handleCollect(st *store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := collectAll(st); err != nil {
-			jsonResponse(w, 500, map[string]any{"status": "error", "message": err.Error()})
+		collectorJob.mu.Lock()
+		alreadyRunning := collectorJob.running
+		collectorJob.mu.Unlock()
+
+		if alreadyRunning {
+			jsonResponse(w, 409, map[string]any{
+				"status":  "error",
+				"message": "collection already in progress; poll GET /collect/status for updates",
+			})
 			return
 		}
-		jsonResponse(w, 200, map[string]any{
-			"status":  "success",
-			"message": "EOD collection completed",
+
+		go func() {
+			if err := collectAll(st); err != nil {
+				log.Printf("[collect] %v", err)
+			}
+		}()
+
+		jsonResponse(w, 202, map[string]any{
+			"status":  "accepted",
+			"message": "EOD collection started in background",
 			"date":    istDate(),
+			"hint":    "poll GET /collect/status to track progress",
 		})
 	}
+}
+
+// handleCollectStatus handles GET /collect/status — returns current job state.
+func handleCollectStatus(w http.ResponseWriter, _ *http.Request) {
+	snap := collectorJob.snapshot()
+	state := "idle"
+	if snap.Running {
+		state = "running"
+	}
+	failed := snap.Failed
+	if failed == nil {
+		failed = []string{}
+	}
+	jsonResponse(w, 200, map[string]any{
+		"status":     "success",
+		"collection": state,
+		"last_start": snap.LastStart,
+		"last_end":   snap.LastEnd,
+		"succeeded":  snap.Succeeded,
+		"failed":     failed,
+	})
 }
