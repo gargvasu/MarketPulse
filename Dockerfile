@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # ── build stage ──────────────────────────────────────────────────────────────
-FROM golang:1.22-alpine AS builder
+FROM golang:1.26-alpine AS builder
 WORKDIR /app
-COPY go.mod ./
+COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
 COPY static/ ./static/
@@ -15,5 +15,9 @@ FROM alpine:3.19
 RUN apk --no-cache add ca-certificates
 WORKDIR /root/
 COPY --from=builder /app/stock-api .
+# DB_PATH controls where the SQLite file is written; mount a volume at /data
+# in production so the file survives container restarts.
+ENV DB_PATH=/data/marketpulse.db
+VOLUME ["/data"]
 EXPOSE 8787
 CMD ["./stock-api"]

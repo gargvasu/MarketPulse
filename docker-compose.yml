@@ -1,0 +1,13 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8787:8787"
+    volumes:
+      - db_data:/data
+    environment:
+      - DB_PATH=/data/marketpulse.db
+    restart: unless-stopped
+
+volumes:
+  db_data:

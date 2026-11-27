@@ -1,6 +1,6 @@
 # MarketPulse — Indian Stock Market API
 
-Free, no-auth REST API for real-time NSE and BSE stock data, powered by Yahoo Finance. Built with Go and zero external dependencies. Drop it into n8n, Zapier, Make, Node-RED, trading bots, portfolio trackers, or any HTTP client and get live Nifty 50 / Sensex data as clean JSON.
+Free, no-auth REST API for real-time NSE and BSE stock data, powered by Yahoo Finance. Built with Go. Drop it into n8n, Zapier, Make, Node-RED, trading bots, portfolio trackers, or any HTTP client and get live Nifty 50 / Sensex data as clean JSON.
 
 **Version:** 3.0 · **License:** MIT · **Port:** 8787
 
@@ -11,11 +11,12 @@ Free, no-auth REST API for real-time NSE and BSE stock data, powered by Yahoo Fi
 - **Dual-exchange** — NSE (`.NS`) and BSE (`.BO`); auto-detected from symbol suffix, default NSE
 - **Multi-source search** — local cache + NSE autocomplete + Yahoo Finance, results merged and deduplicated
 - **Rich single-stock detail** — 20+ fields: price, change %, OHLC, 52-week range, volume, market cap, P/E, dividend yield, EPS, book value, sector, industry
-- **Batch quotes** — fetch up to N symbols in one call, mix NSE and BSE freely
+- **Batch quotes** — fetch multiple symbols in one call, mix NSE and BSE freely
 - **Two response formats** — plain numbers (`res=num`) or values-with-units objects (`res=val`)
 - **30+ pre-cached symbols** — instant lookup for popular Nifty 50 names without a network round-trip
+- **Timeseries storage** — SQLite-backed EOD price history; add symbols to a global watchlist, history is collected automatically every trading day at 15:45 IST and backfilled for the past year on first add
 - **Interactive docs** — Swagger UI at `/docs`, OpenAPI 3.0 spec at `/openapi.json`
-- **Docker-ready** — multi-stage build, final image ~10 MB
+- **Docker-ready** — multi-stage build, Docker Compose with persistent volume for the database
 
 ---
 
@@ -25,12 +26,20 @@ Free, no-auth REST API for real-time NSE and BSE stock data, powered by Yahoo Fi
 ```bash
 go run .
 # Listening on http://0.0.0.0:8787
+# SQLite DB created at ./marketpulse.db (override with DB_PATH env var)
 ```
 
-**Docker**
+**Docker Compose** (recommended — DB file survives restarts)
+```bash
+docker compose up --build
+# API on http://localhost:8787
+# SQLite at named volume db_data:/data/marketpulse.db
+```
+
+**Docker (standalone)**
 ```bash
 docker build -t marketpulse .
-docker run -p 8787:8787 marketpulse
+docker run -p 8787:8787 -v marketpulse_data:/data marketpulse
 ```
 
 ---
@@ -207,6 +216,116 @@ Use `GET /symbols` to see the full list.
 
 ---
 
-## Disclaimer
+## Symbol Tracking & Timeseries History
+
+MarketPulse maintains a **global watchlist** of symbols to track. Every weekday at **15:45 IST** (after NSE/BSE close) the collector fetches the final OHLC price for every tracked symbol and stores it. When a symbol is first added, the past **365 days** of OHLC history are backfilled from Yahoo Finance in the background.
+
+Data is stored in a SQLite database (file path set via `DB_PATH` env var, default `./marketpulse.db`).
+
+### `GET /track`
+List all currently tracked symbols.
+
+```json
+{
+  "status": "success",
+  "count": 2,
+  "symbols": [
+    {"id": 1, "symbol": "RELIANCE.NS", "exchange": "NSE", "added_at": "2025-01-01T10:00:00Z"},
+    {"id": 2, "symbol": "TCS.NS",      "exchange": "NSE", "added_at": "2025-01-01T10:01:00Z"}
+  ]
+}
+```
+
+### `POST /track`
+Add a symbol to the watchlist. Triggers a background 1-year backfill.
+
+```bash
+curl -X POST http://localhost:8787/track \
+  -H "Content-Type: application/json" \
+  -d '{"symbol": "INFY.NS"}'
+```
+
+```json
+{
+  "status": "success",
+  "symbol": "INFY.NS",
+  "exchange": "NSE",
+  "message": "symbol added; backfilling 1 year of history in background"
+}
+```
+
+Symbols without a suffix default to NSE (e.g. `{"symbol": "INFY"}` → `INFY.NS`). Use `.BO` suffix for BSE.
+
+### `DELETE /track/{symbol}`
+Remove a symbol from the watchlist. Stored historical data is **preserved**.
+
+```bash
+curl -X DELETE http://localhost:8787/track/INFY.NS
+```
+
+### `POST /collect`
+Manually trigger an immediate EOD collection for all tracked symbols. Useful for catch-up after a missed scheduled run or for testing.
+
+```bash
+curl -X POST http://localhost:8787/collect
+```
+
+---
+
+### `GET /history`
+Query stored EOD price records. Three query modes, all require `?symbol=`:
+
+| Mode | Parameters | Description |
+|---|---|---|
+| Single day | `?symbol=X&date=YYYY-MM-DD` | One EOD record |
+| Date range | `?symbol=X&from=YYYY-MM-DD&to=YYYY-MM-DD` | All records in range (inclusive) |
+| Latest N | `?symbol=X&limit=N` | Most recent N days (default 30, max 365) |
+
+**Single day example**
+```
+GET /history?symbol=RELIANCE.NS&date=2025-01-15
+```
+```json
+{
+  "status": "success",
+  "symbol": "RELIANCE.NS",
+  "date": "2025-01-15",
+  "data": {
+    "symbol": "RELIANCE.NS",
+    "date": "2025-01-15",
+    "open": 2820.0,
+    "high": 2875.5,
+    "low": 2815.0,
+    "close": 2854.5,
+    "prev_close": 2831.4,
+    "volume": 4823100,
+    "market_cap": 19325000000000,
+    "pe_ratio": 28.45,
+    "pct_change": 0.82
+  }
+}
+```
+
+**Date range example**
+```
+GET /history?symbol=TCS.NS&from=2025-01-01&to=2025-01-31
+```
+```json
+{
+  "status": "success",
+  "symbol": "TCS.NS",
+  "from": "2025-01-01",
+  "to": "2025-01-31",
+  "count": 21,
+  "data": [ ... ]
+}
+```
+
+**Latest 7 days**
+```
+GET /history?symbol=INFY.NS&limit=7
+```
+
+---
 
 Data is sourced from Yahoo Finance and is provided for **educational and informational purposes only**. It may be delayed or inaccurate. Do not use it as the sole basis for financial decisions. Always verify data from official exchange sources before trading.

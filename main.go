@@ -344,6 +344,15 @@ func handleSymbols(w http.ResponseWriter, _ *http.Request) {
 }
 
 func main() {
+	db, err := openDB(dbPath())
+	if err != nil {
+		log.Fatalf("database init: %v", err)
+	}
+	defer db.Close()
+
+	st := newStore(db)
+	startCollector(st)
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -359,6 +368,39 @@ func main() {
 	mux.HandleFunc("/symbols", handleSymbols)
 	mux.HandleFunc("/docs", handleDocs)
 	mux.HandleFunc("/openapi.json", handleOpenAPISpec)
+
+	// Tracking & history endpoints
+	mux.HandleFunc("/track", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			handleListTrack(st)(w, r)
+		case http.MethodPost:
+			handleAddTrack(st)(w, r)
+		default:
+			jsonResponse(w, 405, map[string]string{"status": "error", "message": "method not allowed"})
+		}
+	})
+	mux.HandleFunc("/track/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete {
+			jsonResponse(w, 405, map[string]string{"status": "error", "message": "method not allowed"})
+			return
+		}
+		handleRemoveTrack(st)(w, r)
+	})
+	mux.HandleFunc("/collect", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			jsonResponse(w, 405, map[string]string{"status": "error", "message": "method not allowed"})
+			return
+		}
+		handleCollect(st)(w, r)
+	})
+	mux.HandleFunc("/history", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			jsonResponse(w, 405, map[string]string{"status": "error", "message": "method not allowed"})
+			return
+		}
+		handleHistory(st)(w, r)
+	})
 
 	addr := ":8787"
 	fmt.Printf("Ready on http://0.0.0.0%s\n", addr)

@@ -394,6 +394,104 @@ func searchYahooDirect(query string) []searchResult {
 	}}
 }
 
+// OHLCRecord is one day of OHLC data returned by the Yahoo chart API.
+type OHLCRecord struct {
+	Date      string  // "YYYY-MM-DD" in IST
+	Open      float64
+	High      float64
+	Low       float64
+	Close     float64
+	Volume    int64
+}
+
+// fetchDailyOHLC retrieves up to `days` calendar days of daily OHLC data for
+// symbol using the Yahoo Finance chart endpoint. Used for initial backfill when
+// a symbol is first added to tracking.
+func fetchDailyOHLC(symbol string, days int) ([]OHLCRecord, error) {
+	rangePeriod := "1y"
+	if days <= 30 {
+		rangePeriod = "1mo"
+	} else if days <= 90 {
+		rangePeriod = "3mo"
+	} else if days <= 180 {
+		rangePeriod = "6mo"
+	}
+
+	resp, err := yahooFetchAuthed(func(c string) string {
+		return fmt.Sprintf(
+			"https://query1.finance.yahoo.com/v8/finance/chart/%s?interval=1d&range=%s&crumb=%s",
+			url.PathEscape(symbol), rangePeriod, url.QueryEscape(c),
+		)
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, nil
+	}
+
+	var payload struct {
+		Chart struct {
+			Result []struct {
+				Timestamp  []int64 `json:"timestamp"`
+				Indicators struct {
+					Quote []struct {
+						Open   []*float64 `json:"open"`
+						High   []*float64 `json:"high"`
+						Low    []*float64 `json:"low"`
+						Close  []*float64 `json:"close"`
+						Volume []*int64   `json:"volume"`
+					} `json:"quote"`
+				} `json:"indicators"`
+			} `json:"result"`
+		} `json:"chart"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, err
+	}
+	if len(payload.Chart.Result) == 0 {
+		return nil, nil
+	}
+
+	res := payload.Chart.Result[0]
+	quotes := res.Indicators.Quote
+	if len(quotes) == 0 {
+		return nil, nil
+	}
+	q := quotes[0]
+
+	loc, _ := time.LoadLocation("Asia/Kolkata")
+	var records []OHLCRecord
+	for i, ts := range res.Timestamp {
+		if i >= len(q.Open) || q.Open[i] == nil || q.Close[i] == nil {
+			continue
+		}
+		date := time.Unix(ts, 0).In(loc).Format("2006-01-02")
+		var vol int64
+		if i < len(q.Volume) && q.Volume[i] != nil {
+			vol = *q.Volume[i]
+		}
+		rec := OHLCRecord{
+			Date:   date,
+			Open:   derefF(q.Open[i]),
+			High:   derefF(q.High[i]),
+			Low:    derefF(q.Low[i]),
+			Close:  derefF(q.Close[i]),
+			Volume: vol,
+		}
+		records = append(records, rec)
+	}
+	return records, nil
+}
+
+func derefF(p *float64) float64 {
+	if p == nil {
+		return 0
+	}
+	return *p
+}
+
 // tryNseAutocomplete is best-effort: NSE's Akamai WAF blocks datacenter IPs.
 func tryNseAutocomplete(query string) []searchResult {
 	nseHeaders := map[string]string{
