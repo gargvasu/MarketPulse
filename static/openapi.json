@@ -1,0 +1,441 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Indian Stock Market API",
+    "description": "Real-time NSE/BSE stock prices and company fundamentals powered by Yahoo Finance.\n\n## Exchange suffixes\n| Suffix | Exchange | Default |\n|--------|----------|---------|\n| `.NS`  | National Stock Exchange | ✅ yes |\n| `.BO`  | Bombay Stock Exchange   | no |\n\n## Response formats\n| `?res=` | Description | Example field value |\n|---------|-------------|--------------------|\n| `val` *(default)* | Value + unit object | `{\"value\": 1382.6, \"unit\": \"INR\"}` |\n| `num` | Plain number | `1382.6` |",
+    "version": "3.0.0",
+    "contact": {
+      "url": "https://github.com/0xramm/Indian-Stock-Market-API"
+    }
+  },
+  "servers": [
+    { "url": "http://localhost:8787", "description": "Local (Go / wrangler dev)" }
+  ],
+  "tags": [
+    { "name": "Info",   "description": "API metadata" },
+    { "name": "Search", "description": "Find stocks by name or symbol" },
+    { "name": "Quotes", "description": "Real-time price and fundamental data" }
+  ],
+  "paths": {
+    "/": {
+      "get": {
+        "operationId": "getInfo",
+        "summary": "API info",
+        "description": "Returns version, all available endpoints, and supported features.",
+        "tags": ["Info"],
+        "responses": {
+          "200": {
+            "description": "API information",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/HomeResponse" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search": {
+      "get": {
+        "operationId": "searchStocks",
+        "summary": "Search stocks",
+        "description": "Multi-source search across local cache, NSE autocomplete, and Yahoo Finance. Returns de-duplicated NSE/BSE symbols with API URLs.",
+        "tags": ["Search"],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "Company name or symbol fragment",
+            "schema": { "type": "string" },
+            "examples": {
+              "byName":   { "summary": "By company name", "value": "reliance" },
+              "bySymbol": { "summary": "By symbol",       "value": "TCS" },
+              "partial":  { "summary": "Partial name",    "value": "tata" }
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search results",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SearchResponse" },
+                "example": {
+                  "status": "success",
+                  "query": "tata",
+                  "total_results": 2,
+                  "results": [
+                    {
+                      "symbol": "TCS",
+                      "company_name": "Tata Consultancy Services Limited",
+                      "source": "nse_api",
+                      "api_url": "/stock?symbol=TCS",
+                      "nse_url": "/stock?symbol=TCS.NS",
+                      "bse_url": "/stock?symbol=TCS.BO"
+                    },
+                    {
+                      "symbol": "TATASTEEL",
+                      "company_name": "Tata Steel Limited",
+                      "sector": "Basic Materials",
+                      "industry": "Steel",
+                      "source": "yahoo",
+                      "api_url": "/stock?symbol=TATASTEEL",
+                      "nse_url": "/stock?symbol=TATASTEEL.NS",
+                      "bse_url": "/stock?symbol=TATASTEEL.BO"
+                    }
+                  ],
+                  "note": "Add .NS for NSE or .BO for BSE to the symbol. Default is NSE.",
+                  "timestamp": "2026-11-27 16:34:55"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing query parameter",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "404": {
+            "description": "No results found",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/stock": {
+      "get": {
+        "operationId": "getStock",
+        "summary": "Single stock details",
+        "description": "Full price and fundamental data for one symbol. Calls Yahoo Finance's `quoteSummary` endpoint (price, summaryDetail, defaultKeyStatistics, assetProfile).",
+        "tags": ["Quotes"],
+        "parameters": [
+          {
+            "name": "symbol",
+            "in": "query",
+            "required": true,
+            "description": "Stock symbol, optionally with exchange suffix",
+            "schema": { "type": "string" },
+            "examples": {
+              "nse":         { "summary": "NSE (default)",  "value": "RELIANCE" },
+              "nseExplicit": { "summary": "NSE explicit",   "value": "RELIANCE.NS" },
+              "bse":         { "summary": "BSE",            "value": "RELIANCE.BO" }
+            }
+          },
+          { "$ref": "#/components/parameters/resFormat" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stock details",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/StockResponse" },
+                "example": {
+                  "status": "success",
+                  "symbol": "RELIANCE",
+                  "exchange": "NSE",
+                  "ticker": "RELIANCE.NS",
+                  "response_format": "values_with_units",
+                  "data": {
+                    "company_name": "Reliance Industries Limited",
+                    "last_price":   { "value": 1382.6,    "unit": "INR" },
+                    "change":       { "value": -13.6,     "unit": "INR" },
+                    "percent_change": { "value": -0.97,   "unit": "%" },
+                    "previous_close": { "value": 1396.2,  "unit": "INR" },
+                    "open":         { "value": 1393.8,    "unit": "INR" },
+                    "day_high":     { "value": 1398.0,    "unit": "INR" },
+                    "day_low":      { "value": 1373.1,    "unit": "INR" },
+                    "year_high":    { "value": 1611.8,    "unit": "INR" },
+                    "year_low":     { "value": 1152.2,    "unit": "INR" },
+                    "volume":       { "value": 1.22,      "unit": "Crores Shares" },
+                    "market_cap":   { "value": 1870999.53,"unit": "Crores INR" },
+                    "pe_ratio":     { "value": 22.79,     "unit": "x" },
+                    "dividend_yield": { "value": 0.43,   "unit": "%" },
+                    "book_value":   { "value": 697.92,    "unit": "INR" },
+                    "earnings_per_share": { "value": 60.68, "unit": "INR" },
+                    "sector": "Energy",
+                    "industry": "Oil & Gas Refining & Marketing",
+                    "currency": "INR",
+                    "last_update": "2026-11-27",
+                    "timestamp": "2026-11-27 16:34:55"
+                  },
+                  "alternate_exchange": {
+                    "exchange": "BSE",
+                    "ticker": "RELIANCE.BO",
+                    "api_url": "/stock?symbol=RELIANCE.BO"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid parameter",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          },
+          "404": {
+            "description": "Symbol not found or market closed",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/stock/list": {
+      "get": {
+        "operationId": "getStockList",
+        "summary": "Batch stock quotes",
+        "description": "Lightweight batch quotes for multiple symbols in one request. Uses Yahoo Finance's `/v7/finance/quote` endpoint. **Note:** sector and industry fields are not included; use `/stock` for those.",
+        "tags": ["Quotes"],
+        "parameters": [
+          {
+            "name": "symbols",
+            "in": "query",
+            "required": true,
+            "description": "Comma-separated stock symbols (with optional exchange suffix)",
+            "schema": { "type": "string" },
+            "examples": {
+              "nse":   { "summary": "NSE default",     "value": "ITC,TCS,INFY" },
+              "mixed": { "summary": "Mixed exchanges", "value": "ITC.NS,TCS.BO,INFY" }
+            }
+          },
+          { "$ref": "#/components/parameters/resFormat" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Batch quotes",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/StockListResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid parameter",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } }
+          }
+        }
+      }
+    },
+    "/symbols": {
+      "get": {
+        "operationId": "listSymbols",
+        "summary": "List cached symbols",
+        "description": "Returns all 30+ symbols in the local NSE cache with their search terms and direct API URLs.",
+        "tags": ["Info"],
+        "responses": {
+          "200": {
+            "description": "Symbol list",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SymbolsResponse" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "resFormat": {
+        "name": "res",
+        "in": "query",
+        "required": false,
+        "description": "`val` (default) — value + unit object; `num` — plain number",
+        "schema": {
+          "type": "string",
+          "enum": ["val", "num"],
+          "default": "val"
+        }
+      }
+    },
+    "schemas": {
+      "ValueWithUnit": {
+        "type": "object",
+        "required": ["value", "unit"],
+        "properties": {
+          "value": {
+            "oneOf": [
+              { "type": "number" },
+              { "type": "string", "enum": ["N/A"] }
+            ],
+            "example": 1382.6
+          },
+          "unit": { "type": "string", "example": "INR" }
+        }
+      },
+      "MoneyField": {
+        "description": "Currency value. `{value, unit:\"INR\"}` with `res=val`; plain number with `res=num`; `\"N/A\"` when unavailable.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/ValueWithUnit" },
+          { "type": "number" },
+          { "type": "string", "enum": ["N/A"] }
+        ]
+      },
+      "PercentField": {
+        "description": "Percentage value. `{value, unit:\"%\"}` with `res=val`; plain number with `res=num`.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/ValueWithUnit" },
+          { "type": "number" },
+          { "type": "string", "enum": ["N/A"] }
+        ]
+      },
+      "RatioField": {
+        "description": "Ratio value. `{value, unit:\"x\"}` with `res=val`; plain number with `res=num`.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/ValueWithUnit" },
+          { "type": "number" },
+          { "type": "string", "enum": ["N/A"] }
+        ]
+      },
+      "VolumeField": {
+        "description": "Share volume. Unit is `Shares`, `Lakhs Shares`, or `Crores Shares` with `res=val`; integer with `res=num`.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/ValueWithUnit" },
+          { "type": "integer" },
+          { "type": "string", "enum": ["N/A"] }
+        ]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["status", "message"],
+        "properties": {
+          "status":      { "type": "string", "enum": ["error"] },
+          "message":     { "type": "string" },
+          "hint":        { "type": "string" },
+          "note":        { "type": "string" },
+          "suggestions": { "type": "array", "items": { "type": "string" } },
+          "examples":    { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "SearchResult": {
+        "type": "object",
+        "required": ["symbol", "company_name"],
+        "properties": {
+          "symbol":       { "type": "string", "example": "RELIANCE" },
+          "company_name": { "type": "string", "example": "Reliance Industries Limited" },
+          "sector":       { "type": "string", "example": "Energy" },
+          "industry":     { "type": "string", "example": "Oil & Gas Refining & Marketing" },
+          "match_type":   { "type": "string", "enum": ["exact", "partial"], "description": "Only present for cache results" },
+          "listing_date": { "type": "string", "example": "2002-08-29", "description": "Only present for NSE results" },
+          "source":       { "type": "string", "enum": ["nse_api", "cache", "yahoo", "yahoo_direct"] },
+          "api_url":      { "type": "string", "example": "/stock?symbol=RELIANCE" },
+          "nse_url":      { "type": "string", "example": "/stock?symbol=RELIANCE.NS" },
+          "bse_url":      { "type": "string", "example": "/stock?symbol=RELIANCE.BO" }
+        }
+      },
+      "SearchResponse": {
+        "type": "object",
+        "properties": {
+          "status":        { "type": "string", "enum": ["success"] },
+          "query":         { "type": "string" },
+          "total_results": { "type": "integer" },
+          "results":       { "type": "array", "items": { "$ref": "#/components/schemas/SearchResult" } },
+          "note":          { "type": "string" },
+          "timestamp":     { "type": "string" }
+        }
+      },
+      "StockData": {
+        "type": "object",
+        "properties": {
+          "company_name":       { "type": "string" },
+          "last_price":         { "$ref": "#/components/schemas/MoneyField" },
+          "change":             { "$ref": "#/components/schemas/MoneyField" },
+          "percent_change":     { "$ref": "#/components/schemas/PercentField" },
+          "previous_close":     { "$ref": "#/components/schemas/MoneyField" },
+          "open":               { "$ref": "#/components/schemas/MoneyField" },
+          "day_high":           { "$ref": "#/components/schemas/MoneyField" },
+          "day_low":            { "$ref": "#/components/schemas/MoneyField" },
+          "year_high":          { "$ref": "#/components/schemas/MoneyField" },
+          "year_low":           { "$ref": "#/components/schemas/MoneyField" },
+          "volume":             { "$ref": "#/components/schemas/VolumeField" },
+          "market_cap":         { "$ref": "#/components/schemas/MoneyField" },
+          "pe_ratio":           { "$ref": "#/components/schemas/RatioField" },
+          "dividend_yield":     { "$ref": "#/components/schemas/PercentField" },
+          "book_value":         { "$ref": "#/components/schemas/MoneyField" },
+          "earnings_per_share": { "$ref": "#/components/schemas/MoneyField" },
+          "sector":      { "type": "string" },
+          "industry":    { "type": "string" },
+          "currency":    { "type": "string", "example": "INR" },
+          "last_update": { "type": "string", "example": "2026-11-27" },
+          "timestamp":   { "type": "string" }
+        }
+      },
+      "StockResponse": {
+        "type": "object",
+        "properties": {
+          "status":          { "type": "string", "enum": ["success"] },
+          "symbol":          { "type": "string" },
+          "exchange":        { "type": "string", "enum": ["NSE", "BSE"] },
+          "ticker":          { "type": "string" },
+          "response_format": { "type": "string", "enum": ["values_with_units", "numeric_only"] },
+          "data":            { "$ref": "#/components/schemas/StockData" },
+          "alternate_exchange": {
+            "type": "object",
+            "properties": {
+              "exchange": { "type": "string" },
+              "ticker":   { "type": "string" },
+              "api_url":  { "type": "string" }
+            }
+          }
+        }
+      },
+      "StockListItem": {
+        "type": "object",
+        "properties": {
+          "symbol":         { "type": "string" },
+          "exchange":       { "type": "string", "enum": ["NSE", "BSE"] },
+          "ticker":         { "type": "string" },
+          "company_name":   { "type": "string" },
+          "last_price":     { "$ref": "#/components/schemas/MoneyField" },
+          "change":         { "$ref": "#/components/schemas/MoneyField" },
+          "percent_change": { "$ref": "#/components/schemas/PercentField" },
+          "volume":         { "$ref": "#/components/schemas/VolumeField" },
+          "market_cap":     { "$ref": "#/components/schemas/MoneyField" },
+          "pe_ratio":       { "$ref": "#/components/schemas/RatioField" },
+          "error":          { "type": "string", "description": "Present only when data is unavailable for this symbol" }
+        }
+      },
+      "StockListResponse": {
+        "type": "object",
+        "properties": {
+          "status":          { "type": "string", "enum": ["success"] },
+          "response_format": { "type": "string", "enum": ["values_with_units", "numeric_only"] },
+          "count":           { "type": "integer" },
+          "stocks":          { "type": "array", "items": { "$ref": "#/components/schemas/StockListItem" } },
+          "timestamp":       { "type": "string" }
+        }
+      },
+      "SymbolEntry": {
+        "type": "object",
+        "properties": {
+          "search_term": { "type": "string", "example": "reliance industries" },
+          "symbol":      { "type": "string", "example": "RELIANCE" },
+          "nse_ticker":  { "type": "string", "example": "RELIANCE.NS" },
+          "bse_ticker":  { "type": "string", "example": "RELIANCE.BO" },
+          "api_url_nse": { "type": "string", "example": "/stock?symbol=RELIANCE.NS" },
+          "api_url_bse": { "type": "string", "example": "/stock?symbol=RELIANCE.BO" }
+        }
+      },
+      "SymbolsResponse": {
+        "type": "object",
+        "properties": {
+          "status":        { "type": "string", "enum": ["success"] },
+          "total_symbols": { "type": "integer" },
+          "symbols":       { "type": "array", "items": { "$ref": "#/components/schemas/SymbolEntry" } },
+          "note":          { "type": "string" }
+        }
+      },
+      "HomeResponse": {
+        "type": "object",
+        "properties": {
+          "message":          { "type": "string" },
+          "version":          { "type": "string" },
+          "status":           { "type": "string" },
+          "features":         { "type": "array", "items": { "type": "string" } },
+          "exchanges":        { "type": "object" },
+          "endpoints":        { "type": "object" },
+          "response_formats": { "type": "object" }
+        }
+      }
+    }
+  }
+}

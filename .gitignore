@@ -1,0 +1,5 @@
+# compiled binary
+stock-api
+
+# macOS
+.DS_Store
